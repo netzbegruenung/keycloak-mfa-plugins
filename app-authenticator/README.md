@@ -24,6 +24,16 @@ Summary of the intended flow:
 
 5. Verification Process: Keycloak verifies the signature with the user's public key to ascertain the authenticity of the response. Based on this verification, Keycloak can make an informed decision to either accept or reject the login attempt.
 
+## Setting up the App on the Same Device
+
+By default the setup page shows a QR code and the setup key (the activation token URL) for a second device. A theme can also add a button that opens the app on the current device by setting the property `appAuthSetupAppLink` in the `theme.properties` of its login theme to an `https://` link, e.g. a universal link / app link with a fallback page:
+
+```properties
+appAuthSetupAppLink=https://example.org/mfa-setup
+```
+
+The button opens `<appAuthSetupAppLink>#url=<activation token URL>`. If the property is missing or not an `https://` link, no button is shown.
+
 ## API Documentation
 
 ### Activation Token URL

@@ -19,6 +19,8 @@ public class StatusResourceProvider implements RealmResourceProvider {
 
 	public final static String READY = "appAuthReady";
 
+	public final static String ERROR = "error";
+
 	private final static String UNAUTHORIZED = "Unauthorized";
 
 	public StatusResourceProvider(KeycloakSession session) {
@@ -61,7 +63,8 @@ public class StatusResourceProvider implements RealmResourceProvider {
 
 			if (authSession.getAuthNote(READY) != null) {
 				try {
-					sseEventSink.send(sse.newEvent( "ready"))
+					String status = ERROR.equals(authSession.getAuthNote(READY)) ? ERROR : "ready";
+					sseEventSink.send(sse.newEvent(status))
 						.toCompletableFuture()
 						.get();
 					authSession.setAuthNote(READY, null);
