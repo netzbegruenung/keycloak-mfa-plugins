@@ -76,7 +76,7 @@ public class AppSetupActionTokenHandler extends AbstractActionTokenHandler<AppSe
 		if (existingIndex != null && !existingIndex.getUser().getId().equals(user.getId())) {
 			tokenContext.getEvent().user(user).detail("device_id", deviceId).error(APP_SETUP_DUPLICATE_DEVICE_ID);
 			authSession.setAuthNote("duplicateDeviceId", Boolean.toString(true));
-			authSession.setAuthNote(StatusResourceProvider.READY, Boolean.toString(true));
+			authSession.setAuthNote(StatusResourceProvider.READY, StatusResourceProvider.ERROR);
 			return Response.status(400).build();
 		}
 
@@ -105,7 +105,7 @@ public class AppSetupActionTokenHandler extends AbstractActionTokenHandler<AppSe
 			// AppCredentialProvider.createCredential already cleaned up the orphaned credential.
 			tokenContext.getEvent().user(user).detail("device_id", deviceId).error(APP_SETUP_DUPLICATE_DEVICE_ID);
 			authSession.setAuthNote("duplicateDeviceId", Boolean.toString(true));
-			authSession.setAuthNote(StatusResourceProvider.READY, Boolean.toString(true));
+			authSession.setAuthNote(StatusResourceProvider.READY, StatusResourceProvider.ERROR);
 			return Response.status(400).build();
 		}
 

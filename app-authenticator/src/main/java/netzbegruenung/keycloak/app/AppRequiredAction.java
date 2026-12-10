@@ -15,10 +15,10 @@ import org.keycloak.authentication.InitiatedActionSupport;
 import org.keycloak.authentication.RequiredActionContext;
 import org.keycloak.authentication.RequiredActionProvider;
 import org.keycloak.common.util.Base64;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
-import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -39,6 +39,10 @@ public class AppRequiredAction implements RequiredActionProvider, CredentialRegi
 
 	@Override
 	public void requiredActionChallenge(RequiredActionContext context) {
+		context.challenge(createSetupForm(context).createForm("app-auth-setup.ftl"));
+	}
+
+	private LoginFormsProvider createSetupForm(RequiredActionContext context) {
 		URI actionTokenUrl = ActionTokenUtil.createActionToken(
 			AppSetupActionToken.class,
 			context.getAuthenticationSession(),
@@ -48,17 +52,25 @@ public class AppRequiredAction implements RequiredActionProvider, CredentialRegi
 			context.getUriInfo()
 		);
 
-		Response challenge = context.form()
+		return context.form()
 			.setAttribute("appAuthQrCode", createQrCode(actionTokenUrl.toString()))
 			.setAttribute("appAuthActionTokenUrl", actionTokenUrl.toString())
+			.setAttribute("appAuthIsAppRedirect", isAppRedirect(context.getAuthenticationSession()))
 			.setAttribute("appAuthStatusUrl", String.format(
 				"/realms/%s/%s?%s",
 				context.getRealm().getName(),
 				StatusResourceProviderFactory.ID,
 				context.getActionUrl().getQuery()
-			))
-			.createForm("app-auth-setup.ftl");
-		context.challenge(challenge);
+			));
+	}
+
+	/**
+	 * Whether the login ends in a native app (custom scheme redirect). Android Chrome follows such a redirect only after
+	 * a tap, not after the scripted submission once the app is registered, see app-auth-setup.ftl.
+	 */
+	private static boolean isAppRedirect(AuthenticationSessionModel authSession) {
+		String redirectUri = authSession.getRedirectUri();
+		return redirectUri != null && !redirectUri.startsWith("https://") && !redirectUri.startsWith("http://");
 	}
 
 	private String createQrCode(String uri) {
@@ -84,29 +96,8 @@ public class AppRequiredAction implements RequiredActionProvider, CredentialRegi
 		final AuthenticationSessionModel authSession = context.getAuthenticationSession();
 
 		if (!Boolean.parseBoolean(authSession.getAuthNote("appSetupSuccessful"))) {
-			URI actionTokenUrl = ActionTokenUtil.createActionToken(
-				AppSetupActionToken.class,
-				context.getAuthenticationSession(),
-				context.getSession(),
-				context.getRealm(),
-				context.getUser(),
-				context.getUriInfo()
-			);
-
 			String errorMessage = Boolean.parseBoolean(authSession.getAuthNote("duplicateDeviceId")) ? "appAuthSetupDuplicate" : "appAuthSetupError";
-
-			Response challenge = context.form()
-				.setAttribute("appAuthQrCode", createQrCode(actionTokenUrl.toString()))
-				.setAttribute("appAuthActionTokenUrl", actionTokenUrl.toString())
-				.setAttribute("appAuthStatusUrl", String.format(
-					"/realms/%s/%s?%s",
-					context.getRealm().getName(),
-					StatusResourceProviderFactory.ID,
-					context.getActionUrl().getQuery()
-				))
-				.setError(errorMessage)
-				.createForm("app-auth-setup.ftl");
-			context.challenge(challenge);
+			context.challenge(createSetupForm(context).setError(errorMessage).createForm("app-auth-setup.ftl"));
 			return;
 		}
 		context.success();
