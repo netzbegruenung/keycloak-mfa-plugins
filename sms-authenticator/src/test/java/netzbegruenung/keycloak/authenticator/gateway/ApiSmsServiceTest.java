@@ -11,12 +11,16 @@ import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -47,6 +51,10 @@ class ApiSmsServiceTest {
 				body
 			));
 			exchange.sendResponseHeaders(200, -1);
+			exchange.close();
+		});
+		server.createContext("/fail", exchange -> {
+			exchange.sendResponseHeaders(500, -1);
 			exchange.close();
 		});
 		server.start();
@@ -204,5 +212,44 @@ class ApiSmsServiceTest {
 		service.send("06641234567", "code");
 
 		assertEquals("436641234567", parseFormData(awaitRequest().body()).get("to"));
+	}
+
+	@Test
+	@DisplayName("a failed send logs neither the API secret nor the message")
+	void failedSendDoesNotLogSecrets() {
+		ApiSmsService service = newService(Map.of(
+			"apiurl", apiUrl().replace("/sms", "/fail"),
+			"apitokenattribute", "apiKey",
+			"apitoken", "s3cr3t-token"
+		));
+		StringBuilder logs = new StringBuilder();
+		Handler handler = new Handler() {
+			@Override
+			public void publish(LogRecord record) {
+				logs.append(record.getMessage());
+				if (record.getParameters() != null) {
+					logs.append(Arrays.toString(record.getParameters()));
+				}
+			}
+
+			@Override
+			public void flush() {
+			}
+
+			@Override
+			public void close() {
+			}
+		};
+		java.util.logging.Logger jul = java.util.logging.Logger.getLogger(SmsServiceFactory.class.getName());
+		jul.addHandler(handler);
+		try {
+			service.send("+491234567", "secret-code-message");
+		} finally {
+			jul.removeHandler(handler);
+		}
+
+		assertTrue(logs.toString().contains("500"), "the failure must still be logged: " + logs);
+		assertFalse(logs.toString().contains("s3cr3t-token"), logs.toString());
+		assertFalse(logs.toString().contains("secret-code-message"), logs.toString());
 	}
 }

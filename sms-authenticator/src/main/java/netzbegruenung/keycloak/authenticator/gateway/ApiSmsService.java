@@ -99,8 +99,6 @@ public class ApiSmsService implements SmsService{
 			phoneNumber = phoneNumber.substring(1);
 		}
 		Builder requestBuilder;
-		HttpRequest request = null;
-		String requestPayload = null;
 		var client = HttpClient.newHttpClient();
 		try {
 			if (getUrl != null && !getUrl.isBlank()) {
@@ -109,11 +107,11 @@ public class ApiSmsService implements SmsService{
 				if (urlencode) {
 					requestBuilder = urlencodedRequest(phoneNumber, message);
 				} else {
-					requestPayload = getJsonBody(phoneNumber, message);
-					requestBuilder = jsonRequest(requestPayload);
+					requestBuilder = jsonRequest(getJsonBody(phoneNumber, message));
 				}
 			}
 
+			HttpRequest request;
 			if (apiTokenInHeader) {
 				String headerName = (apitokenattribute != null && !apitokenattribute.isEmpty())
 					? apitokenattribute
@@ -132,35 +130,12 @@ public class ApiSmsService implements SmsService{
 			if (statusCode >= 200 && statusCode < 300) {
 				logger.infof("Sent SMS to %s [%s]", phoneNumber, payload);
 			} else {
-				logErrorStatus(phoneNumber, payload, request, requestPayload, statusCode);
+				logger.errorf("Failed to send message to %s [%s] [Status: %s]. Validate your config.", phoneNumber, payload, statusCode);
 			}
 		} catch (Exception e) {
-			logErrorException(phoneNumber, request, requestPayload);
+			// no request nor exception message: both can carry the API secret
+			logger.errorf("Failed to send message to %s [%s]. Validate your config.", phoneNumber, e.getClass().getName());
 		}
-	}
-
-	private void logErrorStatus(String phoneNumber, String responsePayload, HttpRequest request, String requestPayload, int statusCode) {
-		String logMessage = "Failed to send message to %s [%s] with request: %s [Status: %s]";
-		Object[] logParams = new Object[]{phoneNumber, responsePayload, request != null ? request.toString() : "null", statusCode};
-
-		if (!urlencode && requestPayload != null) {
-			logMessage += ". Payload: %s";
-			logParams = new Object[]{phoneNumber, responsePayload, request != null ? request.toString() : "null", statusCode, requestPayload};
-		}
-		logMessage += ". Validate your config.";
-		logger.errorf(logMessage, logParams);
-	}
-
-	private void logErrorException(String phoneNumber, HttpRequest request, String requestPayload) {
-		String logMessage = "Failed to send message to %s with request: %s";
-		Object[] logParams = new Object[]{phoneNumber, request != null ? request.toString() : "null"};
-
-		if (!urlencode && requestPayload != null) {
-			logMessage += ". Payload: %s";
-			logParams = new Object[]{phoneNumber, request != null ? request.toString() : "null", requestPayload};
-		}
-		logMessage += ". Validate your config.";
-		logger.errorf(logMessage, logParams);
 	}
 
 	private String getJsonBody(String phoneNumber, String message) {
