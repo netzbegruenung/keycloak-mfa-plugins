@@ -93,7 +93,11 @@ public class ApiSmsService implements SmsService{
 		stripPlusPrefix = Boolean.parseBoolean(config.getOrDefault("stripPlusPrefix", "false"));
 	}
 
+	/**
+	 * @throws IllegalStateException if the gateway did not accept the message, so that the user is told
+	 */
 	public void send(String phoneNumber, String message) {
+		boolean sent = false;
 		phoneNumber = PhoneNumberNormalizer.toE164(phoneNumber, countrycode);
 		if (stripPlusPrefix && phoneNumber.startsWith("+")) {
 			phoneNumber = phoneNumber.substring(1);
@@ -130,12 +134,16 @@ public class ApiSmsService implements SmsService{
 			String payload = hideResponsePayload ? "redacted" : "Response: " + response.body();
 
 			if (statusCode >= 200 && statusCode < 300) {
+				sent = true;
 				logger.infof("Sent SMS to %s [%s]", phoneNumber, payload);
 			} else {
 				logErrorStatus(phoneNumber, payload, request, requestPayload, statusCode);
 			}
 		} catch (Exception e) {
 			logErrorException(phoneNumber, request, requestPayload);
+		}
+		if (!sent) {
+			throw new IllegalStateException("The SMS gateway did not accept the message");
 		}
 	}
 
