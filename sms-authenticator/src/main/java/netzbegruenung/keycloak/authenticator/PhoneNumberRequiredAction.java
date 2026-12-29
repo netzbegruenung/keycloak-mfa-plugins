@@ -257,6 +257,12 @@ public class PhoneNumberRequiredAction implements RequiredActionProvider, Creden
 		authSession.setAuthNote("mobile_number", mobileNumber);
 		logger.infof("Add required action for phone validation: [%s], user: %s", mobileNumber, context.getUser().getUsername());
 		context.getAuthenticationSession().addRequiredAction(PhoneValidationRequiredAction.PROVIDER_ID);
+		// Keycloak removes this action from the user on success, before the number is verified. If the
+		// setup is mandatory (action set on the user, not just app-initiated), keep the user gated by the
+		// validation step; it hands back to this action when the session is abandoned.
+		if (context.getUser().getRequiredActionsStream().anyMatch(PROVIDER_ID::equals)) {
+			context.getUser().addRequiredAction(PhoneValidationRequiredAction.PROVIDER_ID);
+		}
 		context.success();
 	}
 

@@ -60,6 +60,38 @@ public class SmsAuthenticator implements Authenticator, CredentialValidator<SmsA
 	// (invalid_user_credentials) and from Keycloak's own expired codes (expired_code)
 	public static final String INVALID_SMS_CODE = "invalid_sms_code";
 	public static final String EXPIRED_SMS_CODE = "expired_sms_code";
+	public static final String SMS_CODE_ATTEMPTS_EXCEEDED = "sms_code_attempts_exceeded";
+
+	static final int MAX_CODE_ATTEMPTS = 5;
+	private static final String NOTE_CODE_ATTEMPTS = "codeAttempts";
+
+	/**
+	 * Stores a freshly generated code in the authentication session and resets its attempt counter.
+	 */
+	static void storeCode(AuthenticationSessionModel authSession, String code, int ttl) {
+		authSession.setAuthNote("code", code);
+		authSession.setAuthNote("ttl", Long.toString(System.currentTimeMillis() + (ttl * 1000L)));
+		authSession.removeAuthNote(NOTE_CODE_ATTEMPTS);
+	}
+
+	/**
+	 * Counts a wrong guess against the current code. Once the limit is reached the code is
+	 * invalidated, so a new one has to be sent before another guess can succeed.
+	 *
+	 * @return true if the code has been invalidated
+	 */
+	static boolean registerFailedAttempt(AuthenticationSessionModel authSession) {
+		String note = authSession.getAuthNote(NOTE_CODE_ATTEMPTS);
+		int attempts = (note == null ? 0 : Integer.parseInt(note)) + 1;
+		if (attempts >= MAX_CODE_ATTEMPTS) {
+			authSession.removeAuthNote("code");
+			authSession.removeAuthNote("ttl");
+			authSession.removeAuthNote(NOTE_CODE_ATTEMPTS);
+			return true;
+		}
+		authSession.setAuthNote(NOTE_CODE_ATTEMPTS, Integer.toString(attempts));
+		return false;
+	}
 
 	@Override
 	public void authenticate(AuthenticationFlowContext context) {
@@ -99,8 +131,7 @@ public class SmsAuthenticator implements Authenticator, CredentialValidator<SmsA
 
 		String code = SecretGenerator.getInstance().randomString(length, SecretGenerator.DIGITS);
 		AuthenticationSessionModel authSession = context.getAuthenticationSession();
-		authSession.setAuthNote("code", code);
-		authSession.setAuthNote("ttl", Long.toString(System.currentTimeMillis() + (ttl * 1000L)));
+		storeCode(authSession, code, ttl);
 
 		try {
 			Theme theme = session.theme().getTheme(Theme.Type.LOGIN);
@@ -135,7 +166,7 @@ public class SmsAuthenticator implements Authenticator, CredentialValidator<SmsA
 			return;
 		}
 
-		boolean isValid = enteredCode.equals(code);
+		boolean isValid = code.equals(enteredCode);
 		if (isValid) {
 			if (Long.parseLong(ttl) < System.currentTimeMillis()) {
 				// expired
@@ -148,6 +179,12 @@ public class SmsAuthenticator implements Authenticator, CredentialValidator<SmsA
 			}
 		} else {
 			// invalid
+			if (registerFailedAttempt(authSession)) {
+				context.getEvent().user(context.getUser()).error(SMS_CODE_ATTEMPTS_EXCEEDED);
+				context.failureChallenge(AuthenticationFlowError.INVALID_CREDENTIALS,
+					context.form().setError("smsAuthCodeTooManyAttempts").createErrorPage(Response.Status.BAD_REQUEST));
+				return;
+			}
 			String mobileNumber = getMobileNumber(context);
 			context.getEvent().user(context.getUser()).error(INVALID_SMS_CODE);
 			Response challenge = context.form()
