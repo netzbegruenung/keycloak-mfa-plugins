@@ -21,7 +21,8 @@ public final class RequiredActionEnrollment {
 		WebAuthnPasswordlessRegisterFactory.PROVIDER_ID, WebAuthnCredentialModel.TYPE_PASSWORDLESS,
 		"email-authenticator-setup", "email-authenticator", /* from mesutpiskin/keycloak-2fa-email-authenticator */
 		"mobile_number_config", "mobile-number", /* from netzbegruenung/keycloak-mfa-plugins/sms-authenticator */
-		"phone_validation_config", "mobile-number" /* from netzbegruenung/keycloak-mfa-plugins/sms-authenticator */
+		"phone_validation_config", "mobile-number", /* from netzbegruenung/keycloak-mfa-plugins/sms-authenticator */
+		"app-register", "APP_CREDENTIAL" /* from netzbegruenung/keycloak-mfa-plugins/app-authenticator */
 	);
 
 	private RequiredActionEnrollment() {
@@ -29,9 +30,7 @@ public final class RequiredActionEnrollment {
 
 	public static boolean isSatisfied(KeycloakSession session, RealmModel realm, UserModel user, String requiredActionProviderId) {
 		String cred = CREDENTIAL_TYPE_BY_REQUIRED_ACTION_ID.get(requiredActionProviderId);
-		if (cred != null) {
-			return user.credentialManager().isConfiguredFor(cred);
-		}
-		return user.getRequiredActionsStream().noneMatch(requiredActionProviderId::equals);
+		// Without a known credential type there is no proof of enrollment, so the action is never satisfied.
+		return cred != null && user.credentialManager().isConfiguredFor(cred);
 	}
 }
