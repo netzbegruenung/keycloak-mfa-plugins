@@ -42,6 +42,7 @@ import java.util.regex.Pattern;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -201,6 +202,65 @@ public class SmsAuthenticatorFlowTest {
 			.type(EventType.LOGIN)
 			.userId(user.getId())
 			.details(Details.USERNAME, user.getUsername());
+	}
+
+	@Test
+	public void smsCodeIsInvalidatedAfterTooManyWrongGuesses() throws Exception {
+		registerPhoneNumber();
+		logout();
+		events.clear();
+
+		oauth.openLoginForm();
+		loginPage.fillLogin(user.getUsername(), user.getPassword());
+		loginPage.submit();
+
+		smsCodePage.assertCurrent();
+		String correctCode = awaitSmsCode();
+		String wrongCode = "000000".equals(correctCode) ? "111111" : "000000";
+		for (int attempt = 1; attempt < SmsAuthenticator.MAX_CODE_ATTEMPTS; attempt++) {
+			smsCodePage.enterCode(wrongCode);
+			smsCodePage.submit();
+			smsCodePage.assertCurrent();
+		}
+		events.clear();
+
+		// The last allowed guess is a terminal failure: the code is dropped and the login has to be restarted.
+		smsCodePage.enterCode(wrongCode);
+		smsCodePage.submit();
+
+		errorPage.assertCurrent();
+		assertTrue(errorPage.getError().contains("Too many"), "Expected a too-many-attempts error, got: " + errorPage.getError());
+		EventAssertion.assertError(events.poll())
+			.type(EventType.LOGIN_ERROR)
+			.error(SmsAuthenticator.SMS_CODE_ATTEMPTS_EXCEEDED)
+			.userId(user.getId());
+	}
+
+	@Test
+	public void abandonedPhoneValidationKeepsSetupRequired() throws Exception {
+		oauth.openLoginForm();
+		loginPage.fillLogin(user.getUsername(), user.getPassword());
+		loginPage.submit();
+
+		phoneNumberSetupPage.assertCurrent();
+		phoneNumberSetupPage.enterPhoneNumber("+491234567");
+		phoneNumberSetupPage.submit();
+		smsCodePage.assertCurrent();
+
+		// Abandon the session without ever entering the code, then log in again from scratch.
+		driver.open(keycloakUrls.getBase());
+		driver.cookies().deleteAll();
+
+		oauth.openLoginForm();
+		loginPage.fillLogin(user.getUsername(), user.getPassword());
+		loginPage.submit();
+
+		phoneNumberSetupPage.assertCurrent();
+		boolean hasMobileNumberCredential = managedRealm.admin().users().get(user.getId())
+			.credentials()
+			.stream()
+			.anyMatch(credential -> "mobile-number".equals(credential.getType()));
+		assertFalse(hasMobileNumberCredential, "Expected no mobile-number credential before the code is verified");
 	}
 
 	@Test

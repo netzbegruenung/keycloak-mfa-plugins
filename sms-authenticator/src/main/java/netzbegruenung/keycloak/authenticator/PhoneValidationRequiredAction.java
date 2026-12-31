@@ -48,6 +48,15 @@ public class PhoneValidationRequiredAction implements RequiredActionProvider, Cr
 
 	@Override
 	public void evaluateTriggers(RequiredActionContext context) {
+		// PhoneNumberRequiredAction leaves this action on the user when a mandatory setup was started.
+		// A session without the pending number means that setup was abandoned before the code was
+		// verified, so the user has to start over with the phone number.
+		UserModel user = context.getUser();
+		if (context.getAuthenticationSession().getAuthNote("mobile_number") == null
+			&& user.getRequiredActionsStream().anyMatch(PROVIDER_ID::equals)) {
+			user.removeRequiredAction(PROVIDER_ID);
+			user.addRequiredAction(PhoneNumberRequiredAction.PROVIDER_ID);
+		}
 	}
 
 	@Override
@@ -68,8 +77,7 @@ public class PhoneValidationRequiredAction implements RequiredActionProvider, Cr
 			int ttl = Integer.parseInt(config.getConfig().get("ttl"));
 
 			String code = SecretGenerator.getInstance().randomString(length, SecretGenerator.DIGITS);
-			authSession.setAuthNote("code", code);
-			authSession.setAuthNote("ttl", Long.toString(System.currentTimeMillis() + (ttl * 1000L)));
+			SmsAuthenticator.storeCode(authSession, code, ttl);
 
 			Theme theme = context.getSession().theme().getTheme(Theme.Type.LOGIN);
 			Locale locale = context.getSession().getContext().resolveLocale(user);
@@ -119,6 +127,9 @@ public class PhoneValidationRequiredAction implements RequiredActionProvider, Cr
 			context.getAuthenticationSession().removeRequiredAction(PhoneNumberRequiredAction.PROVIDER_ID);
 			handlePhoneToAttribute(context, mobileNumber);
 			context.success();
+		} else if (!isValid && SmsAuthenticator.registerFailedAttempt(authSession)) {
+			// too many wrong guesses, the code is no longer accepted
+			handleInvalidSmsCode(context, "smsAuthCodeTooManyAttempts");
 		} else {
 			// invalid or expired
 			handleInvalidSmsCode(context);
@@ -137,10 +148,14 @@ public class PhoneValidationRequiredAction implements RequiredActionProvider, Cr
 	}
 
 	private void handleInvalidSmsCode(RequiredActionContext context) {
+		handleInvalidSmsCode(context, "smsAuthCodeInvalid");
+	}
+
+	private void handleInvalidSmsCode(RequiredActionContext context, String error) {
 		Response challenge = context
 			.form()
 			.setAttribute("realm", context.getRealm())
-			.setError("smsAuthCodeInvalid")
+			.setError(error)
 			.createForm(SmsAuthenticator.TPL_CODE);
 		context.challenge(challenge);
 	}
