@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -47,6 +48,10 @@ class ApiSmsServiceTest {
 				body
 			));
 			exchange.sendResponseHeaders(200, -1);
+			exchange.close();
+		});
+		server.createContext("/fail", exchange -> {
+			exchange.sendResponseHeaders(500, -1);
 			exchange.close();
 		});
 		server.start();
@@ -204,5 +209,13 @@ class ApiSmsServiceTest {
 		service.send("06641234567", "code");
 
 		assertEquals("436641234567", parseFormData(awaitRequest().body()).get("to"));
+	}
+
+	@Test
+	@DisplayName("a message refused by the gateway is reported to the caller")
+	void refusedMessageThrows() {
+		ApiSmsService service = newService(Map.of("apiurl", apiUrl().replace("/sms", "/fail")));
+
+		assertThrows(IllegalStateException.class, () -> service.send("+491234567", "code"));
 	}
 }
